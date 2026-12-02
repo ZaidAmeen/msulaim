@@ -10,10 +10,10 @@
 - [x] Server-side Masters and business identity save functions.
 
 ## In progress
-- [ ] Masters screen: manage clients, items, delivery/outsourcing processes, partners and transporters.
-- [ ] Settings screen: profile details, password change, dark mode and business identity.
-- [ ] Edit/delete controls for each active record type in its work list.
-- [ ] Offline intake queue with sequential sync when connection returns; statement archiving remains online-only.
+- [x] Masters screen: manage clients, items, delivery/outsourcing processes, partners and transporters.
+- [x] Settings screen: profile details, password change, dark mode and business identity.
+- [x] Edit/delete controls for each active record type in its work list.
+- [x] Offline intake queue with sequential sync when connection returns; statement archiving remains online-only.
 
 ## Later verification
 - [ ] Verify finalized Drive PDFs can be opened by anyone with the link.

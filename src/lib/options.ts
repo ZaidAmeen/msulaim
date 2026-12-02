@@ -27,6 +27,15 @@ export function presetOrExisting(preset: readonly string[], sheetValues: string[
   return sheetValues.length ? withExisting([], sheetValues) : [...preset];
 }
 
+/** Use the saved master list once a category has been explicitly managed. */
+export function masterValues(
+  preset: readonly string[],
+  sheetValues: string[],
+  configured: boolean,
+): string[] {
+  return configured ? withExisting([], sheetValues) : withExisting(preset, sheetValues);
+}
+
 /** Processes that count toward physical sarees delivered. */
 export const BASE_PROCESSES = ["Finishing", "Return"] as const;
 /** Additional work — recorded but does not reduce the remaining quantity. */

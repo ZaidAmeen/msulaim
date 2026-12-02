@@ -8,7 +8,8 @@ import { StatementPreview } from "@/components/StatementPreview";
 import { HistoryList } from "@/components/HistoryList";
 import { boardQuery } from "@/lib/voucher-queries";
 import { addOutsourcing, outsourceKey } from "@/lib/vouchers.functions";
-import { CLIENTS, OUTSOURCE_PROCESSES, withExisting } from "@/lib/options";
+import { CLIENTS, OUTSOURCE_PROCESSES, masterValues, withExisting } from "@/lib/options";
+import { enqueueTasksForCurrentUser } from "@/lib/offline-queue";
 import { fmtDate, processRank } from "@/lib/date-format";
 import { num } from "@/lib/voucher-utils";
 import type { Statement } from "@/lib/statement";
@@ -44,24 +45,29 @@ function Outsourcing() {
   const { data: board } = useSuspenseQuery(boardQuery);
   const qc = useQueryClient();
   const save = useServerFn(addOutsourcing);
-  const partners = withExisting(board.options.partners, board.outsourcing.map((o) => o.partner));
-  const processes = withExisting(
-    [...OUTSOURCE_PROCESSES, ...board.options.processes],
-    board.outsourcing.map((o) => o.process),
+  const partners = masterValues([], board.options.partners, board.options.configured.includes("partner"));
+  const processes = masterValues(OUTSOURCE_PROCESSES, board.options.outProcesses, board.options.configured.includes("process"));
+  const parties = withExisting(
+    masterValues(CLIENTS, board.options.clients, board.options.configured.includes("client")),
+    board.clientVouchers.map((c) => c.clientName),
   );
-  const parties = withExisting(CLIENTS, board.clientVouchers.map((c) => c.clientName));
   const [f, setF] = useState({ date: today(), partner: "", newPartner: "", party: "", process: "", newProcess: "", quantity: "" });
   const partner = f.partner === ADD ? f.newPartner.trim() : f.partner;
   const process = f.process === ADD ? f.newProcess.trim() : f.process;
   const ok = f.date && partner && f.party && process && Number(f.quantity) > 0;
 
   const m = useMutation({
-    mutationFn: () =>
-      save({
-        data: { date: f.date, partner, party: f.party, process, quantity: f.quantity, newPartner: f.partner === ADD, newProcess: f.process === ADD },
-      }),
-    onSuccess: () => {
-      toast.success("Outsourced work saved.");
+    mutationFn: async () => {
+      const data = { date: f.date, partner, party: f.party, process, quantity: f.quantity, newPartner: f.partner === ADD, newProcess: f.process === ADD };
+      if (!navigator.onLine) {
+        await enqueueTasksForCurrentUser([{ kind: "outsourcing", data }]);
+        return true;
+      }
+      await save({ data });
+      return false;
+    },
+    onSuccess: (savedOffline) => {
+      toast.success(savedOffline ? "Saved on this device. It will sync when you’re online." : "Outsourced work saved.");
       setF({ ...f, quantity: "", partner, process, newPartner: "", newProcess: "" });
       qc.invalidateQueries({ queryKey: ["board"] });
     },

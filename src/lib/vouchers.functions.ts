@@ -96,6 +96,7 @@ export type Board = {
     outProcesses: string[];
     partners: string[];
     transporters: string[];
+    configured: string[];
   };
 };
 
@@ -181,6 +182,7 @@ export const getBoard = createServerFn({ method: "GET" })
       outProcesses: dedupe(optRows.filter((r) => at(r, 0) === "process").map((r) => at(r, 1))),
       partners: dedupe(optRows.filter((r) => at(r, 0) === "partner").map((r) => at(r, 1))),
       transporters: dedupe(optRows.filter((r) => at(r, 0) === "transporter").map((r) => at(r, 1))),
+      configured: dedupe(optRows.filter((r) => at(r, 0) === "option_mode").map((r) => at(r, 1))),
     },
     business: {
       name: optRows.filter((r) => at(r, 0) === "business_name").map((r) => at(r, 1)).at(-1) ?? "",
@@ -617,6 +619,36 @@ export const deleteOption = createServerFn({ method: "POST" })
     );
     if (kept.length === rows.length) return { ok: true };
     await S.rewriteRows(S.OPTIONS_SHEET, kept.map((r) => [r[0] ?? "", r[1] ?? ""]));
+    invalidateBoard();
+    return { ok: true };
+  });
+
+/** Replace a managed master list, including its initial preset values. */
+export const replaceMasterOptions = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth, requireAllowed])
+  .inputValidator((d: unknown) =>
+    z.object({
+      type: z.enum(OPTION_TYPES),
+      values: z.array(z.string().trim().min(1).max(100)).max(500),
+    }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const S = await import("./sheets.server");
+    await S.ensureSheet(S.OPTIONS_SHEET);
+    const rows = await S.readRange(`${S.OPTIONS_SHEET}!A2:B`);
+    const norm = (value: string | undefined) => (value ?? "").trim().toLowerCase();
+    const kept = rows
+      .filter((row) => {
+        const key = norm(row[0]);
+        return key !== data.type && !(key === "option_mode" && norm(row[1]) === data.type);
+      })
+      .map((row) => [row[0] ?? "", row[1] ?? ""]);
+    const values = dedupe(data.values);
+    await S.rewriteRows(S.OPTIONS_SHEET, [
+      ...kept,
+      ...values.map((value) => [data.type, value]),
+      ["option_mode", data.type],
+    ]);
     invalidateBoard();
     return { ok: true };
   });

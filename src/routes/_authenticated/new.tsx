@@ -4,8 +4,10 @@ import { useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { boardQuery } from "@/lib/voucher-queries";
 import { addClientVoucher, addDeliveryVoucher, setVoucherCompleted } from "@/lib/vouchers.functions";
+import { enqueueTasksForCurrentUser } from "@/lib/offline-queue";
 import { itemStatus, num } from "@/lib/voucher-utils";
-import { CLIENTS, EXTRA_PROCESSES, ITEMS, withExisting } from "@/lib/options";
+import { CLIENTS, EXTRA_PROCESSES, ITEMS, masterValues } from "@/lib/options";
+import { masterValues } from "@/lib/options";
 
 
 export const Route = createFileRoute("/_authenticated/new")({
@@ -101,12 +103,10 @@ function ClientForm() {
   const [form, setForm] = useState({ voucherNo: "", clientName: "", date: today(), notes: "" });
   const [items, setItems] = useState([{ item: "", quantity: "" }]);
   const [done, setDone] = useState(false);
+  const [doneMessage, setDoneMessage] = useState("Saved to your sheet.");
 
-  const clients = withExisting(CLIENTS, board.clientVouchers.map((v) => v.clientName));
-  const itemOptions = withExisting(
-    ITEMS,
-    board.clientVouchers.flatMap((v) => v.items.map((i) => i.item)),
-  );
+  const clients = masterValues(CLIENTS, board.options.clients, board.options.configured.includes("client"));
+  const itemOptions = masterValues(ITEMS, board.options.items, board.options.configured.includes("item"));
   const exists = board.clientVouchers.some(
     (v) => v.voucherNo.trim().toLowerCase() === form.voucherNo.trim().toLowerCase(),
   );
@@ -115,12 +115,21 @@ function ClientForm() {
   const itemsOk = items.every((i) => i.item && num(i.quantity) > 0) && !dupItem;
 
   const mutation = useMutation({
-    mutationFn: () => addClientVoucher({ data: { ...form, items } }),
-    onSuccess: async () => {
+    mutationFn: async () => {
+      const data = { ...form, items };
+      if (!navigator.onLine) {
+        await enqueueTasksForCurrentUser([{ kind: "client", data }]);
+        return true;
+      }
+      await addClientVoucher({ data });
+      return false;
+    },
+    onSuccess: async (savedOffline) => {
       await qc.invalidateQueries({ queryKey: ["board"] });
       router.invalidate();
       setForm({ ...form, voucherNo: "", notes: "" });
       setItems([{ item: "", quantity: "" }]);
+      setDoneMessage(savedOffline ? "Saved on this device. It will sync when you’re online." : "Saved to your sheet.");
       setDone(true);
     },
   });
@@ -216,7 +225,7 @@ function ClientForm() {
       >
         {mutation.isPending ? "Saving…" : "Save client voucher"}
       </button>
-      {done && <p className="text-[12px] text-tealdeep font-semibold">Saved to your sheet.</p>}
+      {done && <p className="text-[12px] text-tealdeep font-semibold">{doneMessage}</p>}
       {mutation.isError && (
         <p className="text-[12px] text-warn font-semibold">{(mutation.error as Error).message}</p>
       )}
@@ -234,12 +243,18 @@ function DeliveryForm() {
   const [form, setForm] = useState({ clientVoucherNo: "", date: today(), notes: "", deliveryNo: "" });
   const [blocks, setBlocks] = useState<Block[]>([blankBlock()]);
   const [done, setDone] = useState(false);
+  const [doneMessage, setDoneMessage] = useState("Linked and saved.");
   /** For orders with no Finishing/Return — close the voucher right after issuing. */
   const [markDone, setMarkDone] = useState(false);
 
   const source = board.clientVouchers.find((v) => v.voucherNo === form.clientVoucherNo);
   const status = source ? itemStatus(board, source) : [];
   const open = status.filter((s) => s.remaining > 0);
+  const deliveryProcesses = masterValues(
+    EXTRA_PROCESSES,
+    board.options.processes,
+    board.options.configured.includes("dprocess"),
+  );
 
   const lines = blocks.flatMap((b) =>
     !b.item
@@ -263,25 +278,32 @@ function DeliveryForm() {
 
   const mutation = useMutation({
     mutationFn: async () => {
-      await addDeliveryVoucher({
-        data: {
-          deliveryNo: form.deliveryNo,
-          clientVoucherNo: form.clientVoucherNo,
-          clientName: source?.clientName ?? "",
-          date: form.date,
-          notes: form.notes,
-          lines,
-        },
-      });
+      const data = {
+        deliveryNo: form.deliveryNo,
+        clientVoucherNo: form.clientVoucherNo,
+        clientName: source?.clientName ?? "",
+        date: form.date,
+        notes: form.notes,
+        lines,
+      };
+      if (!navigator.onLine) {
+        const tasks = [{ kind: "delivery" as const, data }];
+        if (markDone && source) tasks.push({ kind: "completed" as const, data: { voucherNo: source.voucherNo, completed: true } });
+        await enqueueTasksForCurrentUser(tasks);
+        return true;
+      }
+      await addDeliveryVoucher({ data });
       if (markDone && source)
         await setVoucherCompleted({ data: { voucherNo: source.voucherNo, completed: true } });
+      return false;
     },
-    onSuccess: async () => {
+    onSuccess: async (savedOffline) => {
       await qc.invalidateQueries({ queryKey: ["board"] });
       router.invalidate();
       setForm({ ...form, notes: "", deliveryNo: "" });
       setBlocks([blankBlock()]);
       setMarkDone(false);
+      setDoneMessage(savedOffline ? "Saved on this device. It will sync when you’re online." : "Linked and saved.");
       setDone(true);
     },
   });
@@ -413,7 +435,7 @@ function DeliveryForm() {
               <div>
                 <Label>Additional work (optional)</Label>
                 <div className="space-y-2">
-                  {EXTRA_PROCESSES.map((p) => {
+                  {deliveryProcesses.map((p) => {
                     const on = b.extras[p] !== undefined;
                     return (
                       <div key={p} className="flex items-center gap-3">
@@ -491,7 +513,7 @@ function DeliveryForm() {
       >
         {mutation.isPending ? "Saving…" : "Issue delivery voucher"}
       </button>
-      {done && <p className="text-[12px] text-tealdeep font-semibold">Linked and saved.</p>}
+      {done && <p className="text-[12px] text-tealdeep font-semibold">{doneMessage}</p>}
       {mutation.isError && (
         <p className="text-[12px] text-warn font-semibold">{(mutation.error as Error).message}</p>
       )}

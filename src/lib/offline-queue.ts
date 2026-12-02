@@ -38,12 +38,17 @@ export async function currentOfflineUserId(): Promise<string | null> {
 }
 
 export async function enqueueForCurrentUser(task: PendingTask): Promise<void> {
+  await enqueueTasksForCurrentUser([task]);
+}
+
+export async function enqueueTasksForCurrentUser(tasks: PendingTask[]): Promise<void> {
+  if (!tasks.length) return;
   const ownerId = await currentOfflineUserId();
   if (!ownerId) throw new Error("Sign in again before saving entries for offline sync.");
   const db = await openDb();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE, "readwrite");
-    tx.objectStore(STORE).add({ ...task, ownerId });
+    for (const task of tasks) tx.objectStore(STORE).add({ ...task, ownerId });
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error ?? new Error("Could not save this entry offline."));
   });
@@ -52,6 +57,8 @@ export async function enqueueForCurrentUser(task: PendingTask): Promise<void> {
 }
 
 export async function listPending(): Promise<StoredTask[]> {
+  const ownerId = await currentOfflineUserId();
+  if (!ownerId) return [];
   const db = await openDb();
   const rows = await new Promise<StoredTask[]>((resolve, reject) => {
     const request = db.transaction(STORE, "readonly").objectStore(STORE).getAll();
@@ -59,7 +66,7 @@ export async function listPending(): Promise<StoredTask[]> {
     request.onerror = () => reject(request.error ?? new Error("Could not read offline entries."));
   });
   db.close();
-  return rows.sort((a, b) => a.id - b.id);
+  return rows.filter((row) => row.ownerId === ownerId).sort((a, b) => a.id - b.id);
 }
 
 export async function saveBoardSnapshot(board: Board): Promise<void> {
@@ -99,10 +106,15 @@ export async function removePending(id: number): Promise<void> {
 }
 
 export async function pendingCount(): Promise<number> {
+  const ownerId = await currentOfflineUserId();
+  if (!ownerId) return 0;
   const db = await openDb();
   const count = await new Promise<number>((resolve, reject) => {
-    const request = db.transaction(STORE, "readonly").objectStore(STORE).count();
-    request.onsuccess = () => resolve(request.result);
+    const request = db.transaction(STORE, "readonly").objectStore(STORE).getAll();
+    request.onsuccess = () => {
+      const rows = request.result as StoredTask[];
+      resolve(rows.filter((row) => row.ownerId === ownerId).length);
+    };
     request.onerror = () => reject(request.error ?? new Error("Could not read offline entries."));
   });
   db.close();

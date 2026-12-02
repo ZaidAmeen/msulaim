@@ -8,7 +8,8 @@ import { StatementPreview } from "@/components/StatementPreview";
 import { HistoryList } from "@/components/HistoryList";
 import { boardQuery } from "@/lib/voucher-queries";
 import { addTransport, transportKey, type TransportEntry } from "@/lib/vouchers.functions";
-import { CLIENTS, withExisting } from "@/lib/options";
+import { CLIENTS, masterValues, withExisting } from "@/lib/options";
+import { enqueueTasksForCurrentUser } from "@/lib/offline-queue";
 import { fmtDate } from "@/lib/date-format";
 import { num } from "@/lib/voucher-utils";
 import type { Statement } from "@/lib/statement";
@@ -55,8 +56,11 @@ function Transport() {
   const { data: board } = useSuspenseQuery(boardQuery);
   const qc = useQueryClient();
   const save = useServerFn(addTransport);
-  const partners = withExisting(board.options.transporters, board.transport.map((t) => t.partner));
-  const clients = withExisting(CLIENTS, board.clientVouchers.map((c) => c.clientName));
+  const partners = masterValues([], board.options.transporters, board.options.configured.includes("transporter"));
+  const clients = withExisting(
+    masterValues(CLIENTS, board.options.clients, board.options.configured.includes("client")),
+    board.clientVouchers.map((c) => c.clientName),
+  );
   const blank = { date: today(), partner: "", newPartner: "", client: "", direction: "Outwards" as "Inwards" | "Outwards", boxes: "", bags: "", covers: "", notes: "" };
   const [f, setF] = useState(blank);
   const partner = f.partner === ADD ? f.newPartner.trim() : f.partner;
@@ -64,10 +68,17 @@ function Transport() {
   const ok = f.date && partner && f.client && total > 0;
 
   const m = useMutation({
-    mutationFn: () =>
-      save({ data: { date: f.date, partner, client: f.client, direction: f.direction, boxes: f.boxes, bags: f.bags, covers: f.covers, notes: f.notes, newPartner: f.partner === ADD } }),
-    onSuccess: () => {
-      toast.success("Transport entry saved.");
+    mutationFn: async () => {
+      const data = { date: f.date, partner, client: f.client, direction: f.direction, boxes: f.boxes, bags: f.bags, covers: f.covers, notes: f.notes, newPartner: f.partner === ADD };
+      if (!navigator.onLine) {
+        await enqueueTasksForCurrentUser([{ kind: "transport", data }]);
+        return true;
+      }
+      await save({ data });
+      return false;
+    },
+    onSuccess: (savedOffline) => {
+      toast.success(savedOffline ? "Saved on this device. It will sync when you’re online." : "Transport entry saved.");
       setF({ ...blank, date: f.date, partner, client: f.client, direction: f.direction });
       qc.invalidateQueries({ queryKey: ["board"] });
     },

@@ -1,9 +1,20 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { boardQuery } from "@/lib/voucher-queries";
 import { BUSINESS } from "@/lib/brand";
+import { outboxChangeEvent, listPending, pendingCount, removePending } from "@/lib/offline-queue";
+import {
+  addClientVoucher,
+  addDeliveryVoucher,
+  addOutsourcing,
+  addTransport,
+  setVoucherCompleted,
+} from "@/lib/vouchers.functions";
+import { toast } from "sonner";
 
 const DRAWER_ITEMS = [
   { to: "/deliveries", label: "Delivery vouchers", glyph: "●" },
@@ -32,14 +43,89 @@ export function AppShell({
   children: ReactNode;
 }) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [menu, setMenu] = useState(false);
+  const [online, setOnline] = useState(true);
+  const [queued, setQueued] = useState(0);
+  const [syncing, setSyncing] = useState(false);
+  const syncingRef = useRef(false);
+  const saveClient = useServerFn(addClientVoucher);
+  const saveDelivery = useServerFn(addDeliveryVoucher);
+  const saveOutsource = useServerFn(addOutsourcing);
+  const saveTransport = useServerFn(addTransport);
+  const markCompleted = useServerFn(setVoucherCompleted);
   // Best-effort read so the shell keeps working on error screens too.
   const { data: board } = useQuery({ ...boardQuery, retry: false });
   const business = {
     name: board?.business?.name || BUSINESS.name,
     subtitle: board?.business?.subtitle || BUSINESS.tagline,
   };
+
+  const refreshQueueCount = useCallback(async () => {
+    try {
+      setQueued(await pendingCount());
+    } catch {
+      setQueued(0);
+    }
+  }, []);
+
+  const syncQueue = useCallback(async () => {
+    if (!navigator.onLine || syncingRef.current) return;
+    syncingRef.current = true;
+    setSyncing(true);
+    try {
+      const tasks = await listPending();
+      for (const task of tasks) {
+        switch (task.kind) {
+          case "client":
+            await saveClient({ data: task.data });
+            break;
+          case "delivery":
+            await saveDelivery({ data: task.data });
+            break;
+          case "completed":
+            await markCompleted({ data: task.data });
+            break;
+          case "outsourcing":
+            await saveOutsource({ data: task.data });
+            break;
+          case "transport":
+            await saveTransport({ data: task.data });
+            break;
+        }
+        await removePending(task.id);
+      }
+      await refreshQueueCount();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["board"] }),
+      ]);
+    } catch {
+      await refreshQueueCount();
+      toast.error("Some saved entries are still waiting to sync. Check them again when online.");
+    } finally {
+      syncingRef.current = false;
+      setSyncing(false);
+    }
+  }, [saveClient, saveDelivery, saveOutsource, saveTransport, markCompleted, refreshQueueCount]);
+
+  useEffect(() => {
+    const updateOnline = () => setOnline(navigator.onLine);
+    const updateQueue = () => void refreshQueueCount();
+    updateOnline();
+    updateQueue();
+    window.addEventListener("online", updateOnline);
+    window.addEventListener("online", syncQueue);
+    window.addEventListener("offline", updateOnline);
+    window.addEventListener(outboxChangeEvent, updateQueue);
+    if (navigator.onLine) void syncQueue();
+    return () => {
+      window.removeEventListener("online", updateOnline);
+      window.removeEventListener("online", syncQueue);
+      window.removeEventListener("offline", updateOnline);
+      window.removeEventListener(outboxChangeEvent, updateQueue);
+    };
+  }, [refreshQueueCount, syncQueue]);
 
   const signOut = async () => {
     await supabase.auth.signOut();
@@ -76,6 +162,18 @@ export function AppShell({
           <h1 className="font-display text-[26px] font-bold tracking-tight leading-none">
             {title}
           </h1>
+          {(!online || queued > 0) && (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-frostline/60 bg-frost px-3 py-2 text-[12px] text-inkmuted" role="status">
+              <span>
+                {!online ? "Offline — entries are saved on this device" : `${queued} ${queued === 1 ? "entry" : "entries"} waiting to sync`}
+              </span>
+              {online && queued > 0 && (
+                <Button type="button" variant="ghost" size="sm" disabled={syncing} onClick={() => void syncQueue()}>
+                  {syncing ? "Syncing…" : "Sync now"}
+                </Button>
+              )}
+            </div>
+          )}
           {children}
         </main>
 
