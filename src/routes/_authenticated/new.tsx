@@ -4,10 +4,9 @@ import { useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { boardQuery } from "@/lib/voucher-queries";
 import { addClientVoucher, addDeliveryVoucher, setVoucherCompleted } from "@/lib/vouchers.functions";
-import { enqueueTasksForCurrentUser } from "@/lib/offline-queue";
+import { enqueueTasksForCurrentUser, type PendingTask } from "@/lib/offline-queue";
 import { itemStatus, num } from "@/lib/voucher-utils";
 import { CLIENTS, EXTRA_PROCESSES, ITEMS, masterValues } from "@/lib/options";
-import { masterValues } from "@/lib/options";
 
 
 export const Route = createFileRoute("/_authenticated/new")({
@@ -287,7 +286,7 @@ function DeliveryForm() {
         lines,
       };
       if (!navigator.onLine) {
-        const tasks = [{ kind: "delivery" as const, data }];
+        const tasks: PendingTask[] = [{ kind: "delivery", data }];
         if (markDone && source) tasks.push({ kind: "completed" as const, data: { voucherNo: source.voucherNo, completed: true } });
         await enqueueTasksForCurrentUser(tasks);
         return true;

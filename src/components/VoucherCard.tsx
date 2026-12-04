@@ -1,5 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { setVoucherCompleted, type Board, type ClientVoucher } from "@/lib/vouchers.functions";
+import { useServerFn } from "@tanstack/react-start";
+import { RecordActions, type RecordField } from "@/components/RecordActions";
+import { editClientVoucher, deleteClientVoucher, setVoucherCompleted, type Board, type ClientVoucher } from "@/lib/vouchers.functions";
 import { fmtDate } from "@/lib/date-format";
 import { deliveriesFor, statusOf } from "@/lib/voucher-utils";
 
@@ -11,6 +13,8 @@ const styles = {
 
 export function VoucherCard({ board, voucher }: { board: Board; voucher: ClientVoucher }) {
   const qc = useQueryClient();
+  const editVoucher = useServerFn(editClientVoucher);
+  const removeVoucher = useServerFn(deleteClientVoucher);
   const mark = useMutation({
     mutationFn: (completed: boolean) =>
       setVoucherCompleted({ data: { voucherNo: voucher.voucherNo, completed } }),
@@ -19,6 +23,12 @@ export function VoucherCard({ board, voucher }: { board: Board; voucher: ClientV
   const status = statusOf(board, voucher);
   const s = styles[status];
   const linked = deliveriesFor(board, voucher.voucherNo);
+  const fields: RecordField[] = [
+    { key: "clientName", label: "Client", options: board.options.clients },
+    { key: "date", label: "Date", type: "date" },
+    { key: "items", label: "Items", type: "items", options: board.options.items },
+    { key: "notes", label: "Notes" },
+  ];
 
   return (
     <article className="frost rounded-2xl p-4 shadow-[0_14px_30px_-18px_#0e224440]">
@@ -29,7 +39,36 @@ export function VoucherCard({ board, voucher }: { board: Board; voucher: ClientV
           <span className={`size-1.5 rounded-full ${s.dot}`} />
           {s.label}
         </span>
-        <span className="text-[11px] text-inkmuted">{fmtDate(voucher.date)}</span>
+        <div className="flex items-center gap-1">
+          <span className="text-[11px] text-inkmuted">{fmtDate(voucher.date)}</span>
+          <RecordActions
+            title="client voucher"
+            initial={{
+              clientName: voucher.clientName,
+              date: voucher.date,
+              notes: voucher.notes,
+              items: JSON.stringify(voucher.items),
+            }}
+            fields={fields}
+            onSave={async (values) => {
+              const items = JSON.parse(values["items"] ?? "[]") as { item: string; quantity: string }[];
+              await editVoucher({
+                data: {
+                  voucherNo: voucher.voucherNo,
+                  clientName: values["clientName"] ?? "",
+                  date: values["date"] ?? "",
+                  notes: values["notes"] ?? "",
+                  items,
+                },
+              });
+              await qc.invalidateQueries({ queryKey: ["board"] });
+            }}
+            onDelete={async () => {
+              await removeVoucher({ data: { voucherNo: voucher.voucherNo } });
+              await qc.invalidateQueries({ queryKey: ["board"] });
+            }}
+          />
+        </div>
       </div>
 
       <div className="flex items-center gap-2 text-[13px] font-semibold">

@@ -2,8 +2,12 @@ import { createFileRoute, type ErrorComponentProps } from "@tanstack/react-route
 import { fmtDate } from "@/lib/date-format";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { AppShell } from "@/components/AppShell";
+import { RecordActions } from "@/components/RecordActions";
 import { boardQuery } from "@/lib/voucher-queries";
+import { deleteDelivery, editDelivery } from "@/lib/vouchers.functions";
 
 export const Route = createFileRoute("/_authenticated/deliveries")({
   head: () => ({
@@ -34,6 +38,9 @@ export const Route = createFileRoute("/_authenticated/deliveries")({
 
 function Deliveries() {
   const { data: board } = useSuspenseQuery(boardQuery);
+  const queryClient = useQueryClient();
+  const saveDelivery = useServerFn(editDelivery);
+  const removeDelivery = useServerFn(deleteDelivery);
   const [q, setQ] = useState("");
   const needle = q.trim().toLowerCase();
   const active = board.deliveryVouchers.filter((d) => !d.archived);
@@ -73,6 +80,26 @@ function Deliveries() {
                 {d.clientVoucherNo}
               </span>
               <span className="ml-auto text-[11px] text-inkmuted font-normal">{fmtDate(d.date)}</span>
+              <RecordActions
+                title="delivery row"
+                initial={{ deliveryNo: d.deliveryNo, date: d.date, notes: d.notes, quantity: d.quantity }}
+                fields={[
+                  { key: "deliveryNo", label: "Delivery voucher number", type: "number" },
+                  { key: "date", label: "Date", type: "date" },
+                  { key: "quantity", label: "Quantity", type: "number" },
+                  { key: "notes", label: "Notes" },
+                ]}
+                onSave={async (values) => {
+                  const key = [d.createdAt, d.deliveryNo, d.item, d.process, d.quantity].join("|");
+                  await saveDelivery({ data: { key, deliveryNo: values["deliveryNo"] ?? "", date: values["date"] ?? "", notes: values["notes"] ?? "", quantity: values["quantity"] ?? "" } });
+                  await queryClient.invalidateQueries({ queryKey: ["board"] });
+                }}
+                onDelete={async () => {
+                  const key = [d.createdAt, d.deliveryNo, d.item, d.process, d.quantity].join("|");
+                  await removeDelivery({ data: { key } });
+                  await queryClient.invalidateQueries({ queryKey: ["board"] });
+                }}
+              />
             </div>
             <div className="h-px bg-frostline/40 my-3" />
             <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[12px]">
