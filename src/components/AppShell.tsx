@@ -111,7 +111,10 @@ export function AppShell({
 
   useEffect(() => {
     const updateOnline = () => setOnline(navigator.onLine);
-    const updateQueue = () => void refreshQueueCount();
+    const updateQueue = () => {
+      void refreshQueueCount();
+      if (navigator.onLine) void syncQueue();
+    };
     updateOnline();
     updateQueue();
     window.addEventListener("online", updateOnline);

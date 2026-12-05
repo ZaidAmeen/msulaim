@@ -14,9 +14,11 @@ import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
 import { Route as AuthenticatedDeliveriesRouteImport } from './routes/_authenticated/deliveries'
 import { Route as AuthenticatedHistoryRouteImport } from './routes/_authenticated/history'
+import { Route as AuthenticatedMastersRouteImport } from './routes/_authenticated/masters'
 import { Route as AuthenticatedNewRouteImport } from './routes/_authenticated/new'
 import { Route as AuthenticatedOutsourcingRouteImport } from './routes/_authenticated/outsourcing'
 import { Route as AuthenticatedReportsRouteImport } from './routes/_authenticated/reports'
+import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as AuthenticatedTransportRouteImport } from './routes/_authenticated/transport'
 import { Route as AuthenticatedVouchersRouteImport } from './routes/_authenticated/vouchers'
 
@@ -44,6 +46,11 @@ const AuthenticatedHistoryRoute = AuthenticatedHistoryRouteImport.update({
   path: '/history',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedMastersRoute = AuthenticatedMastersRouteImport.update({
+  id: '/masters',
+  path: '/masters',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedNewRoute = AuthenticatedNewRouteImport.update({
   id: '/new',
   path: '/new',
@@ -58,6 +65,11 @@ const AuthenticatedOutsourcingRoute =
 const AuthenticatedReportsRoute = AuthenticatedReportsRouteImport.update({
   id: '/reports',
   path: '/reports',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedSettingsRoute = AuthenticatedSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedTransportRoute = AuthenticatedTransportRouteImport.update({
@@ -76,9 +88,11 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRoute
   '/deliveries': typeof AuthenticatedDeliveriesRoute
   '/history': typeof AuthenticatedHistoryRoute
+  '/masters': typeof AuthenticatedMastersRoute
   '/new': typeof AuthenticatedNewRoute
   '/outsourcing': typeof AuthenticatedOutsourcingRoute
   '/reports': typeof AuthenticatedReportsRoute
+  '/settings': typeof AuthenticatedSettingsRoute
   '/transport': typeof AuthenticatedTransportRoute
   '/vouchers': typeof AuthenticatedVouchersRoute
 }
@@ -86,9 +100,11 @@ export interface FileRoutesByTo {
   '/auth': typeof AuthRoute
   '/deliveries': typeof AuthenticatedDeliveriesRoute
   '/history': typeof AuthenticatedHistoryRoute
+  '/masters': typeof AuthenticatedMastersRoute
   '/new': typeof AuthenticatedNewRoute
   '/outsourcing': typeof AuthenticatedOutsourcingRoute
   '/reports': typeof AuthenticatedReportsRoute
+  '/settings': typeof AuthenticatedSettingsRoute
   '/transport': typeof AuthenticatedTransportRoute
   '/vouchers': typeof AuthenticatedVouchersRoute
   '/': typeof AuthenticatedIndexRoute
@@ -99,9 +115,11 @@ export interface FileRoutesById {
   '/auth': typeof AuthRoute
   '/_authenticated/deliveries': typeof AuthenticatedDeliveriesRoute
   '/_authenticated/history': typeof AuthenticatedHistoryRoute
+  '/_authenticated/masters': typeof AuthenticatedMastersRoute
   '/_authenticated/new': typeof AuthenticatedNewRoute
   '/_authenticated/outsourcing': typeof AuthenticatedOutsourcingRoute
   '/_authenticated/reports': typeof AuthenticatedReportsRoute
+  '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/transport': typeof AuthenticatedTransportRoute
   '/_authenticated/vouchers': typeof AuthenticatedVouchersRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
@@ -113,9 +131,11 @@ export interface FileRouteTypes {
     | '/auth'
     | '/deliveries'
     | '/history'
+    | '/masters'
     | '/new'
     | '/outsourcing'
     | '/reports'
+    | '/settings'
     | '/transport'
     | '/vouchers'
   fileRoutesByTo: FileRoutesByTo
@@ -123,9 +143,11 @@ export interface FileRouteTypes {
     | '/auth'
     | '/deliveries'
     | '/history'
+    | '/masters'
     | '/new'
     | '/outsourcing'
     | '/reports'
+    | '/settings'
     | '/transport'
     | '/vouchers'
     | '/'
@@ -135,9 +157,11 @@ export interface FileRouteTypes {
     | '/auth'
     | '/_authenticated/deliveries'
     | '/_authenticated/history'
+    | '/_authenticated/masters'
     | '/_authenticated/new'
     | '/_authenticated/outsourcing'
     | '/_authenticated/reports'
+    | '/_authenticated/settings'
     | '/_authenticated/transport'
     | '/_authenticated/vouchers'
     | '/_authenticated/'
@@ -185,6 +209,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedHistoryRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/masters': {
+      id: '/_authenticated/masters'
+      path: '/masters'
+      fullPath: '/masters'
+      preLoaderRoute: typeof AuthenticatedMastersRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/new': {
       id: '/_authenticated/new'
       path: '/new'
@@ -204,6 +235,13 @@ declare module '@tanstack/react-router' {
       path: '/reports'
       fullPath: '/reports'
       preLoaderRoute: typeof AuthenticatedReportsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/settings': {
+      id: '/_authenticated/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof AuthenticatedSettingsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/transport': {
@@ -226,9 +264,11 @@ declare module '@tanstack/react-router' {
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedDeliveriesRoute: typeof AuthenticatedDeliveriesRoute
   AuthenticatedHistoryRoute: typeof AuthenticatedHistoryRoute
+  AuthenticatedMastersRoute: typeof AuthenticatedMastersRoute
   AuthenticatedNewRoute: typeof AuthenticatedNewRoute
   AuthenticatedOutsourcingRoute: typeof AuthenticatedOutsourcingRoute
   AuthenticatedReportsRoute: typeof AuthenticatedReportsRoute
+  AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
   AuthenticatedTransportRoute: typeof AuthenticatedTransportRoute
   AuthenticatedVouchersRoute: typeof AuthenticatedVouchersRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
@@ -237,9 +277,11 @@ interface AuthenticatedRouteRouteChildren {
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedDeliveriesRoute: AuthenticatedDeliveriesRoute,
   AuthenticatedHistoryRoute: AuthenticatedHistoryRoute,
+  AuthenticatedMastersRoute: AuthenticatedMastersRoute,
   AuthenticatedNewRoute: AuthenticatedNewRoute,
   AuthenticatedOutsourcingRoute: AuthenticatedOutsourcingRoute,
   AuthenticatedReportsRoute: AuthenticatedReportsRoute,
+  AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
   AuthenticatedTransportRoute: AuthenticatedTransportRoute,
   AuthenticatedVouchersRoute: AuthenticatedVouchersRoute,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,

@@ -6,10 +6,11 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { StatementPreview } from "@/components/StatementPreview";
 import { HistoryList } from "@/components/HistoryList";
+import { RecordActions } from "@/components/RecordActions";
 import { boardQuery } from "@/lib/voucher-queries";
-import { addTransport, transportKey, type TransportEntry } from "@/lib/vouchers.functions";
+import { addTransport, deleteTransportEntry, editTransportEntry, transportKey, type TransportEntry } from "@/lib/vouchers.functions";
 import { CLIENTS, masterValues, withExisting } from "@/lib/options";
-import { enqueueTasksForCurrentUser } from "@/lib/offline-queue";
+import { enqueueTasksForCurrentUser, shouldQueueBeforeNetworkSave } from "@/lib/offline-queue";
 import { fmtDate } from "@/lib/date-format";
 import { num } from "@/lib/voucher-utils";
 import type { Statement } from "@/lib/statement";
@@ -56,6 +57,8 @@ function Transport() {
   const { data: board } = useSuspenseQuery(boardQuery);
   const qc = useQueryClient();
   const save = useServerFn(addTransport);
+  const editEntry = useServerFn(editTransportEntry);
+  const removeEntry = useServerFn(deleteTransportEntry);
   const partners = masterValues([], board.options.transporters, board.options.configured.includes("transporter"));
   const clients = withExisting(
     masterValues(CLIENTS, board.options.clients, board.options.configured.includes("client")),
@@ -70,7 +73,7 @@ function Transport() {
   const m = useMutation({
     mutationFn: async () => {
       const data = { date: f.date, partner, client: f.client, direction: f.direction, boxes: f.boxes, bags: f.bags, covers: f.covers, notes: f.notes, newPartner: f.partner === ADD };
-      if (!navigator.onLine) {
+      if (await shouldQueueBeforeNetworkSave()) {
         await enqueueTasksForCurrentUser([{ kind: "transport", data }]);
         return true;
       }
@@ -97,6 +100,14 @@ function Transport() {
     }
     return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   }, [board, from, to]);
+
+  const activeEntries = useMemo(
+    () => board.transport.filter((entry) => {
+      const date = key(entry.date);
+      return !(date && ((from && date < from) || (to && date > to)));
+    }),
+    [board, from, to],
+  );
 
   function toStatement(name: string, rows: TransportEntry[]): Statement {
     const sorted = [...rows].sort((a, b) => key(a.date).localeCompare(key(b.date)));
@@ -181,6 +192,56 @@ function Transport() {
         })}
         {byPartner.length === 0 && <div className="frost rounded-2xl p-5 text-center text-[13px] text-inkmuted">No transport entries in this date range.</div>}
       </div>
+      <section className="space-y-2.5">
+        <h2 className="font-display text-[13px] font-semibold uppercase tracking-[0.14em] text-inkmuted">Active entries</h2>
+        {activeEntries.map((entry) => (
+          <article key={transportKey(entry)} className="frost rounded-2xl p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="font-display text-[14px] font-semibold truncate">{entry.partner}</div>
+                <div className="text-[12px] text-inkmuted">{fmtDate(entry.date)} · {entry.client} · {entry.direction}</div>
+              </div>
+              <RecordActions
+                title="transport entry"
+                initial={{ date: entry.date, partner: entry.partner, client: entry.client, direction: entry.direction, boxes: entry.boxes, bags: entry.bags, covers: entry.covers, notes: entry.notes }}
+                fields={[
+                  { key: "date", label: "Date", type: "date" },
+                  { key: "partner", label: "Transport partner", options: board.options.transporters },
+                  { key: "client", label: "Client", options: clients },
+                  { key: "direction", label: "Direction", options: ["Inwards", "Outwards"] },
+                  { key: "boxes", label: "Boxes", type: "number" },
+                  { key: "bags", label: "Bags", type: "number" },
+                  { key: "covers", label: "Covers", type: "number" },
+                  { key: "notes", label: "Notes" },
+                ]}
+                onSave={async (values) => {
+                  await editEntry({ data: {
+                    key: transportKey(entry),
+                    date: values["date"] ?? "",
+                    partner: values["partner"] ?? "",
+                    client: values["client"] ?? "",
+                    direction: values["direction"] ?? "Outwards",
+                    boxes: values["boxes"] ?? "",
+                    bags: values["bags"] ?? "",
+                    covers: values["covers"] ?? "",
+                    notes: values["notes"] ?? "",
+                  } });
+                  await qc.invalidateQueries({ queryKey: ["board"] });
+                }}
+                onDelete={async () => {
+                  await removeEntry({ data: { key: transportKey(entry) } });
+                  await qc.invalidateQueries({ queryKey: ["board"] });
+                }}
+              />
+            </div>
+            <div className="mt-3 flex items-center justify-between border-t border-frostline/50 pt-3 text-[12px]">
+              <span className="text-inkmuted">{pkgs(entry) || "No packages listed"}</span>
+              {entry.notes && <span className="max-w-[45%] truncate">{entry.notes}</span>}
+            </div>
+          </article>
+        ))}
+        {activeEntries.length === 0 && <p className="text-[12px] text-inkmuted">No active entries in this date range.</p>}
+      </section>
       <section>
         <h2 className="font-display text-[13px] font-semibold uppercase tracking-[0.14em] text-inkmuted mb-3">Past transport statements</h2>
         <HistoryList items={board.history.filter((h) => h.type === "Transport")} empty="No transport statements finalized yet." />

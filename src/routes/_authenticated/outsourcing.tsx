@@ -6,10 +6,11 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { StatementPreview } from "@/components/StatementPreview";
 import { HistoryList } from "@/components/HistoryList";
+import { RecordActions } from "@/components/RecordActions";
 import { boardQuery } from "@/lib/voucher-queries";
-import { addOutsourcing, outsourceKey } from "@/lib/vouchers.functions";
+import { addOutsourcing, deleteOutsourcingEntry, editOutsourcingEntry, outsourceKey } from "@/lib/vouchers.functions";
 import { CLIENTS, OUTSOURCE_PROCESSES, masterValues, withExisting } from "@/lib/options";
-import { enqueueTasksForCurrentUser } from "@/lib/offline-queue";
+import { enqueueTasksForCurrentUser, shouldQueueBeforeNetworkSave } from "@/lib/offline-queue";
 import { fmtDate, processRank } from "@/lib/date-format";
 import { num } from "@/lib/voucher-utils";
 import type { Statement } from "@/lib/statement";
@@ -45,6 +46,8 @@ function Outsourcing() {
   const { data: board } = useSuspenseQuery(boardQuery);
   const qc = useQueryClient();
   const save = useServerFn(addOutsourcing);
+  const editEntry = useServerFn(editOutsourcingEntry);
+  const removeEntry = useServerFn(deleteOutsourcingEntry);
   const partners = masterValues([], board.options.partners, board.options.configured.includes("partner"));
   const processes = masterValues(OUTSOURCE_PROCESSES, board.options.outProcesses, board.options.configured.includes("process"));
   const parties = withExisting(
@@ -59,7 +62,7 @@ function Outsourcing() {
   const m = useMutation({
     mutationFn: async () => {
       const data = { date: f.date, partner, party: f.party, process, quantity: f.quantity, newPartner: f.partner === ADD, newProcess: f.process === ADD };
-      if (!navigator.onLine) {
+      if (await shouldQueueBeforeNetworkSave()) {
         await enqueueTasksForCurrentUser([{ kind: "outsourcing", data }]);
         return true;
       }
@@ -86,6 +89,14 @@ function Outsourcing() {
     }
     return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   }, [board, from, to]);
+
+  const activeEntries = useMemo(
+    () => board.outsourcing.filter((entry) => {
+      const date = key(entry.date);
+      return !(date && ((from && date < from) || (to && date > to)));
+    }),
+    [board, from, to],
+  );
 
   function toStatement(name: string, rows: typeof board.outsourcing): Statement {
     const sorted = [...rows].sort((a, b) => key(a.date).localeCompare(key(b.date)) || processRank(a.process) - processRank(b.process));
@@ -152,6 +163,50 @@ function Outsourcing() {
         ))}
         {byPartner.length === 0 && <div className="frost rounded-2xl p-5 text-center text-[13px] text-inkmuted">No outsourced work in this date range.</div>}
       </div>
+      <section className="space-y-2.5">
+        <h2 className="font-display text-[13px] font-semibold uppercase tracking-[0.14em] text-inkmuted">Active entries</h2>
+        {activeEntries.map((entry) => (
+          <article key={outsourceKey(entry)} className="frost rounded-2xl p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="font-display text-[14px] font-semibold truncate">{entry.partner}</div>
+                <div className="text-[12px] text-inkmuted">{fmtDate(entry.date)} · {entry.party}</div>
+              </div>
+              <RecordActions
+                title="outsourcing entry"
+                initial={{ date: entry.date, partner: entry.partner, party: entry.party, process: entry.process, quantity: entry.quantity }}
+                fields={[
+                  { key: "date", label: "Date", type: "date" },
+                  { key: "partner", label: "Partner", options: board.options.partners },
+                  { key: "party", label: "Party", options: parties },
+                  { key: "process", label: "Process", options: processes },
+                  { key: "quantity", label: "Quantity", type: "number" },
+                ]}
+                onSave={async (values) => {
+                  await editEntry({ data: {
+                    key: outsourceKey(entry),
+                    date: values["date"] ?? "",
+                    partner: values["partner"] ?? "",
+                    party: values["party"] ?? "",
+                    process: values["process"] ?? "",
+                    quantity: values["quantity"] ?? "",
+                  } });
+                  await qc.invalidateQueries({ queryKey: ["board"] });
+                }}
+                onDelete={async () => {
+                  await removeEntry({ data: { key: outsourceKey(entry) } });
+                  await qc.invalidateQueries({ queryKey: ["board"] });
+                }}
+              />
+            </div>
+            <div className="mt-3 flex items-center justify-between border-t border-frostline/50 pt-3 text-[12px]">
+              <span className="text-inkmuted">{entry.process}</span>
+              <span className="font-semibold">Qty {entry.quantity}</span>
+            </div>
+          </article>
+        ))}
+        {activeEntries.length === 0 && <p className="text-[12px] text-inkmuted">No active entries in this date range.</p>}
+      </section>
       <section>
         <h2 className="font-display text-[13px] font-semibold uppercase tracking-[0.14em] text-inkmuted mb-3">Past partner reports</h2>
         <HistoryList items={board.history.filter((h) => h.type === "Partner")} empty="No partner reports finalized yet." />

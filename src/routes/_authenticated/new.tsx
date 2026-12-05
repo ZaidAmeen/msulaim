@@ -4,7 +4,7 @@ import { useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { boardQuery } from "@/lib/voucher-queries";
 import { addClientVoucher, addDeliveryVoucher, setVoucherCompleted } from "@/lib/vouchers.functions";
-import { enqueueTasksForCurrentUser, type PendingTask } from "@/lib/offline-queue";
+import { enqueueTasksForCurrentUser, shouldQueueBeforeNetworkSave, type PendingTask } from "@/lib/offline-queue";
 import { itemStatus, num } from "@/lib/voucher-utils";
 import { CLIENTS, EXTRA_PROCESSES, ITEMS, masterValues } from "@/lib/options";
 
@@ -116,7 +116,7 @@ function ClientForm() {
   const mutation = useMutation({
     mutationFn: async () => {
       const data = { ...form, items };
-      if (!navigator.onLine) {
+      if (await shouldQueueBeforeNetworkSave()) {
         await enqueueTasksForCurrentUser([{ kind: "client", data }]);
         return true;
       }
@@ -285,7 +285,7 @@ function DeliveryForm() {
         notes: form.notes,
         lines,
       };
-      if (!navigator.onLine) {
+      if (await shouldQueueBeforeNetworkSave()) {
         const tasks: PendingTask[] = [{ kind: "delivery", data }];
         if (markDone && source) tasks.push({ kind: "completed" as const, data: { voucherNo: source.voucherNo, completed: true } });
         await enqueueTasksForCurrentUser(tasks);

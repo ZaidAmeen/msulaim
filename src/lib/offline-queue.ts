@@ -121,4 +121,18 @@ export async function pendingCount(): Promise<number> {
   return count;
 }
 
+/** Preserve outbox order: online saves wait behind earlier queued work. */
+export function shouldQueueBeforeSave(isOnline: boolean, queued: number): boolean {
+  return !isOnline || queued > 0;
+}
+
+export async function shouldQueueBeforeNetworkSave(): Promise<boolean> {
+  if (!navigator.onLine) return true;
+  try {
+    return shouldQueueBeforeSave(true, await pendingCount());
+  } catch {
+    return false;
+  }
+}
+
 export const outboxChangeEvent = CHANGE_EVENT;
